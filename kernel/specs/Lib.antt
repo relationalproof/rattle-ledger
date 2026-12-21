@@ -1,0 +1,93 @@
+-- Specs for the double-entry ledger kernel spike.
+from Prim.Native.Nat use ℕ, suc, zero
+from RattleGenerated.Prelude use ◌-◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from native.List use get_elem?
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, ltb, pos, true, ⊤, take, drop, ℤ, ◌+ℤ◌, ◌-ℤ◌, ◌≡◌, ◌∷◌, ◌≤ℤ◌
+from Rattle.kernel.types use Entry, Leg
+
+abbrev pub sum_z : List ℤ → ℤ
+sum_z [] = pos 0
+sum_z (x ∷ xs) = x +ℤ sum_z xs
+
+abbrev pub leg_amounts : List Leg → List ℤ
+leg_amounts [] = []
+leg_amounts (l ∷ ls) = l.amount ∷ leg_amounts ls
+
+abbrev pub entry_sum : List Leg → ℤ
+entry_sum ls = sum_z (leg_amounts ls)
+
+abbrev pub add_at : List ℤ → ℕ → ℤ → List ℤ
+add_at [] _ _ = []
+add_at (x ∷ xs) zero a = (x +ℤ a) ∷ xs
+add_at (x ∷ xs) (suc i) a = x ∷ add_at xs i a
+
+abbrev pub apply_legs : List ℤ → List Leg → List ℤ
+apply_legs b [] = b
+apply_legs b (l ∷ ls) = apply_legs (add_at b l.account l.amount) ls
+
+abbrev pub neg_z : ℤ → ℤ
+neg_z x = pos 0 -ℤ x
+
+abbrev pub neg_leg : Leg → Leg
+neg_leg l = record { account = l.account; amount = neg_z l.amount }
+
+abbrev pub neg_legs : List Leg → List Leg
+neg_legs [] = []
+neg_legs (l ∷ ls) = neg_leg l ∷ neg_legs ls
+
+-- largest-remainder proration: bucket k of `parts` gets this share of amount
+abbrev pub share : ℕ → ℕ → ℕ → ℕ → ℕ
+share amount parts index before = amount * (before + index) / parts - amount * before / parts
+
+abbrev pub len_of : Option Entry → ℕ
+len_of None = 0
+len_of (Some e) = e.len
+
+abbrev pub id_of : Option Entry → ℕ
+id_of None = 0
+id_of (Some e) = e.id
+
+-- |x| ≤ bound, for signed sums
+abbrev pub bounded_by : ℤ → ℤ → Type 0
+bounded_by bound x = (neg_z bound) ≤ℤ x × x ≤ℤ bound
+
+abbrev pub all_accounts_ok : List Leg → Bool
+all_accounts_ok [] = true
+all_accounts_ok (l ∷ ls) = cond (ltb l.account 4) (all_accounts_ok ls) false
+
+abbrev pub all_bounded : ℤ → List ℤ → Type 0
+all_bounded _ [] = ⊤
+all_bounded bound (x ∷ xs) = bounded_by bound x × all_bounded bound xs
+
+-- every balance is within (2 * count + 1) * 4 * 2^63 in absolute value
+abbrev pub balances_bounded : List ℤ → ℕ → Type 0
+balances_bounded b count = all_bounded (pos ((2 * count + 1) * 36893488147419103232)) b
+
+
+abbrev pub fits_i128 : ℤ → Type 0
+fits_i128 x = bounded_by (pos 170141183460469231731687303715884105727) x
+
+abbrev pub prefix_accounts_ok : List Leg → ℕ → Bool
+prefix_accounts_ok ls i = all_accounts_ok (take i ls)
+
+abbrev pub accounts_ok_between : List Leg → ℕ → ℕ → Bool
+accounts_ok_between ls from to = all_accounts_ok (drop from (take to ls))
+
+-- a recorded entry's legs name existing accounts and sum to zero
+abbrev pub entry_ok : Entry → Type 0
+entry_ok e = all_accounts_ok (take e.len e.legs) ≡ true × entry_sum (take e.len e.legs) ≡ pos 0
+
+-- the first i legs of `neg` are the negations of the first i legs of `orig`, and the rest is unchanged
+abbrev pub neg_prefix : List Leg → List Leg → ℕ → Type 0
+neg_prefix neg orig i = ((j : ℕ) → j < i → get_elem? neg j ≡ get_elem? (neg_legs orig) j)
+  × ((j : ℕ) → i ≤ j → get_elem? neg j ≡ get_elem? orig j)
+
+abbrev pub entry_ok_at : Option Entry → Type 0
+entry_ok_at None = ⊤
+entry_ok_at (Some e) = entry_ok e
+
+-- negate every amount
+abbrev pub neg_all : List ℤ → List ℤ
+neg_all [] = []
+neg_all (x ∷ xs) = neg_z x ∷ neg_all xs

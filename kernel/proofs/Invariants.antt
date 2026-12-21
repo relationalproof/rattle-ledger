@@ -1,0 +1,50 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kernel.crate.given use impl-Ledger-reverse-given, impl-Ledger-apply-given, impl-Ledger-legs_valid-given, impl-Ledger-find-given, legs_sum-given, total-given
+from RattleGenerated.Prelude use ℕ, ℤ, pos, true, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌-◌, ◌*◌
+from native.List use get_elem?, length, take
+from Rattle.kernel.specs use neg_prefix, balances_bounded, apply_legs, prefix_accounts_ok, bounded_by, id_of, leg_amounts, sum_z
+
+abbrev pub total {𝓁} : total-given {𝓁, _}
+total = record {
+  loop-i = λ now. now.i ≤ 4 × now.s ≡ sum_z (take now.i now.balances.now)
+    × bounded_by (pos (now.i * 9223372036854775808)) now.s;
+  loop-i-measure = λ now. 4 - now.i;
+}
+
+abbrev pub legs_sum {𝓁} : legs_sum-given {𝓁, _}
+legs_sum = record {
+  loop-i = λ now. now.i ≤ now.len × now.s ≡ sum_z (take now.i (leg_amounts now.legs.now))
+    × bounded_by (pos (now.i * 9223372036854775808)) now.s;
+  loop-i-measure = λ now. now.len - now.i;
+}
+
+abbrev pub impl-Ledger-find {𝓁} : impl-Ledger-find-given {𝓁, _}
+impl-Ledger-find = record {
+  loop-k = λ now. now.k ≤ now.self.now.count
+    × ((j : ℕ) → j < now.k → id_of (get_elem? now.self.now.journal j) ≢ now.id);
+  loop-k-measure = λ now. now.self.count - now.k;
+}
+
+abbrev pub impl-Ledger-legs_valid {𝓁} : impl-Ledger-legs_valid-given {𝓁, _}
+impl-Ledger-legs_valid = record {
+  loop-i = λ now. now.i ≤ now.len × prefix_accounts_ok now.legs.now now.i ≡ true;
+  loop-i-measure = λ now. now.len - now.i;
+}
+
+abbrev pub impl-Ledger-apply {𝓁} : impl-Ledger-apply-given {𝓁, _}
+impl-Ledger-apply = record {
+  loop-i = λ now. now.i ≤ now.len
+    × now.copy ≡ apply_legs now.copy-initial (take now.i now.legs.now)
+    × length now.copy ≡ 4;
+  loop-i-measure = λ now. now.len - now.i;
+}
+
+
+abbrev pub impl-Ledger-reverse {𝓁} : impl-Ledger-reverse-given {𝓁, _}
+impl-Ledger-reverse = record {
+  loop-i = λ now. now.i ≤ now.len × now.len ≤ 4 × length now.neg ≡ 4
+    × neg_prefix now.neg now.neg-initial now.i;
+  loop-i-measure = λ now. now.len - now.i;
+}

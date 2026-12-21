@@ -1,0 +1,358 @@
+from RattleGenerated.Prelude use ThisTarget
+from Rattle.kernel.crate.needs use impl-Ledger-apply-in_bounds-copy-goal
+from Rattle.kernel.crate.needs use impl-Ledger-reverse-invariant_of-self-goal
+from Rattle.kernel.crate.needs use impl-Ledger-reverse-apply-requires-goal
+from Rattle.kernel.crate.needs use impl-Ledger-reverse-loop-i-preserved-goal, impl-Ledger-reverse-apply-requires-goal, impl-Ledger-reverse-invariant_of-self-goal
+from Rattle.kernel.crate.needs use impl-Ledger-apply-invariant_of-self-goal, impl-Ledger-post-invariant_of-self-goal
+from Rattle.kernel.crate.needs use impl-Ledger-new-invariant_of-result-goal, impl-Ledger-new-returns-goal, legs_sum-loop-i-preserved-goal
+from Rattle.kernel.crate.needs use total-loop-i-preserved-goal
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Some,
+    List, Some, [], cond, false, pos, true, ltb, ◌≤◌, ◌++◌, ◌+◌, ◌<◌, ℕ, ℤ, ◌+ℤ◌, ◌≡◌, ◌∷◌, refl
+from native.List use get_elem?, length, set, take
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_at, take_next
+from Rattle.kernel.specs use entry_ok, neg_prefix, neg_all, neg_leg, neg_legs, neg_z, entry_ok_at, len_of, add_at, all_accounts_ok, apply_legs, entry_sum, leg_amounts, sum_z
+from Prim.Native.Nat use suc, zero
+from RattleIntegers.Integer use neg_ℤ, negsuc
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kernel.types use Leg
+from std.Path use ap, subst, sym, ◌∙◌
+from std.Bool use false≢true
+from RattleGenerated.Prelude use ◌≢◌, ◌⊎◌, inl, inr
+from Rattle.core.specs.Lemmas.Numbers.Integers.Ring use neg_ℤ-neg_ℤ, +ℤ-zero, +ℤ_assoc, +ℤ_comm, zero-+ℤ
+
+
+pub sum_z_append_one : (xs : List ℤ) (x : ℤ) → sum_z (xs ++ [ x ]) ≡ sum_z xs +ℤ x
+sum_z_append_one [] x = +ℤ-zero x ∙ sym (zero-+ℤ x)
+sum_z_append_one (y ∷ ys) x = ap (λ t. y +ℤ t) (sum_z_append_one ys x) ∙ sym (+ℤ_assoc y (sum_z ys) x)
+
+pub leg_amounts_take : (ls : List Leg) (n : ℕ) → leg_amounts (take n ls) ≡ take n (leg_amounts ls)
+leg_amounts_take [] zero = refl
+leg_amounts_take [] (suc _) = refl
+leg_amounts_take (_ ∷ _) zero = refl
+leg_amounts_take (l ∷ ls) (suc n) = ap (λ t. l.amount ∷ t) (leg_amounts_take ls n)
+pub ruleset default_tactic = (auto, sum_z_append_one, leg_amounts_take, take_at)
+
+pub total-loop-i-preserved {𝓁} : total-loop-i-preserved-goal {𝓁}
+total-loop-i-preserved known =
+  let step = take_next known.args.balances.now known.loop-i.i known.element-balances.is in
+  let summed = ap sum_z step ∙ sum_z_append_one (take known.loop-i.i known.args.balances.now) known.element-balances.value in
+  let inv = known.loop-i.invariant in
+  grind (step, summed, inv, known.s.is, known.i.is, known.loop-i-test.is, known.ranges-balances.value)
+
+pub leg_amount_at : (ls : List Leg) (i : ℕ) {l : Leg}
+    → get_elem? ls i ≡ Some l → get_elem? (leg_amounts ls) i ≡ Some l.amount
+leg_amount_at [] _ found = absurd (grind only found)
+leg_amount_at (x ∷ xs) zero found = grind only found
+leg_amount_at (x ∷ xs) (suc i) found = leg_amount_at xs i found
+
+pub legs_sum-loop-i-preserved {𝓁} : legs_sum-loop-i-preserved-goal {𝓁}
+legs_sum-loop-i-preserved known =
+  let amts = leg_amount_at known.args.legs.now known.loop-i.i known.element-legs.is in
+  let step = take_next (leg_amounts known.args.legs.now) known.loop-i.i amts in
+  let moved = leg_amounts_take known.args.legs.now (known.loop-i.i + 1)
+      ∙ step ∙ ap (λ t. t ++ [ known.element-legs.value.amount ]) (sym (leg_amounts_take known.args.legs.now known.loop-i.i)) in
+  let summed = ap sum_z (sym (leg_amounts_take known.args.legs.now (known.loop-i.i + 1)) ∙ moved
+      ∙ ap (λ t. leg_amounts t ++ [ known.element-legs.value.amount ]) refl)
+      ∙ sum_z_append_one (leg_amounts (take known.loop-i.i known.args.legs.now)) known.element-legs.value.amount
+      ∙ ap (λ t. t +ℤ known.element-legs.value.amount) (ap sum_z (leg_amounts_take known.args.legs.now known.loop-i.i)) in
+  let inv = known.loop-i.invariant in
+  grind (summed, inv, known.s.is, known.i.is, known.loop-i-test.is, known.ranges-legs-amount.value)
+
+pub impl-Ledger-new-invariant_of-result {𝓁} : impl-Ledger-new-invariant_of-result-goal {𝓁}
+unfolding native.List.replicate
+impl-Ledger-new-invariant_of-result known = record { conserved = refl; counted = omega; sized = λ _ below. absurd (omega only below); journaled = λ _ below. absurd (omega only below) }
+
+pub impl-Ledger-new-returns {𝓁} : impl-Ledger-new-returns-goal {𝓁}
+unfolding native.List.replicate
+impl-Ledger-new-returns known = refl
+
+pub sum_z_add_at : (b : List ℤ) (i : ℕ) (a : ℤ) → i < length b → sum_z (add_at b i a) ≡ sum_z b +ℤ a
+unfolding Rattle.kernel.specs.add_at Rattle.kernel.specs.sum_z
+sum_z_add_at [] _ _ below = absurd (omega only below)
+sum_z_add_at (x ∷ xs) zero a _ = +ℤ_assoc x a (sum_z xs) ∙ ap (λ t. x +ℤ t) (+ℤ_comm a (sum_z xs)) ∙ sym (+ℤ_assoc x (sum_z xs) a)
+sum_z_add_at (x ∷ xs) (suc i) a below =
+  ap (λ t. x +ℤ t) (sum_z_add_at xs i a (omega only below)) ∙ sym (+ℤ_assoc x (sum_z xs) a)
+
+pub length_add_at : (b : List ℤ) (i : ℕ) (a : ℤ) → length (add_at b i a) ≡ length b
+length_add_at [] _ _ = refl
+length_add_at (_ ∷ _) zero _ = refl
+length_add_at (_ ∷ xs) (suc _) a = ap suc (length_add_at xs _ a)
+
+pub ok_head : (l : Leg) (ls : List Leg) → all_accounts_ok (l ∷ ls) ≡ true → l.account < 4
+unfolding Rattle.kernel.specs.all_accounts_ok
+ok_head l ls ok = grind only ok
+
+pub ok_tail : (l : Leg) (ls : List Leg) → all_accounts_ok (l ∷ ls) ≡ true → all_accounts_ok ls ≡ true
+unfolding Rattle.kernel.specs.all_accounts_ok
+ok_tail l ls ok = grind only ok
+
+pub sum_z_apply_legs : (b : List ℤ) (ls : List Leg) → length b ≡ 4 → all_accounts_ok ls ≡ true
+    → sum_z (apply_legs b ls) ≡ sum_z b +ℤ entry_sum ls
+sum_z_apply_legs b [] _ _ = sym (+ℤ-zero (sum_z b))
+sum_z_apply_legs b (l ∷ ls) len4 ok =
+  let head = ok_head l ls ok in
+  let below : l.account < length b = omega only (head, len4) in
+  let rest = sum_z_apply_legs (add_at b l.account l.amount) ls (length_add_at b l.account l.amount ∙ len4) (ok_tail l ls ok) in
+  rest ∙ ap (λ t. t +ℤ entry_sum ls) (sum_z_add_at b l.account l.amount below) ∙ +ℤ_assoc (sum_z b) l.amount (entry_sum ls)
+
+pub impl-Ledger-apply-invariant_of-self {𝓁} : impl-Ledger-apply-invariant_of-self-goal {𝓁}
+impl-Ledger-apply-invariant_of-self known =
+  let inv = known.loop-i.invariant in
+  let done : known.loop-i.i ≡ known.args.len = omega only (known.loop-i-test.is, inv.0) in
+  let shaped = ap (λ n. take n known.args.legs.now) done in
+  let old_len : length known.args.self.old.balances ≡ 4 = known.ranges.self-balances-length in
+  let sums = ap sum_z inv.1
+      ∙ ap (λ t. sum_z (apply_legs known.args.self.old.balances t)) shaped
+      ∙ sum_z_apply_legs known.args.self.old.balances (take known.args.len known.args.legs.now) old_len known.requires.unnamed-2
+      ∙ ap (λ t. sum_z known.args.self.old.balances +ℤ t) known.requires.unnamed-3
+      ∙ +ℤ-zero (sum_z known.args.self.old.balances)
+      ∙ known.ranges.self-invariant.conserved in
+  record {
+    conserved = sums;
+    counted = known.ranges.self-invariant.counted;
+    sized = known.ranges.self-invariant.sized;
+    journaled = known.ranges.self-invariant.journaled;
+  }
+
+
+pub ok_at : (ls : List Leg) (n i : ℕ) {l : Leg}
+    → all_accounts_ok (take n ls) ≡ true → i < n → get_elem? ls i ≡ Some l → l.account < 4
+unfolding Rattle.kernel.specs.all_accounts_ok
+ok_at [] _ _ _ _ found = absurd (grind only found)
+ok_at (_ ∷ _) zero _ _ below _ = absurd (omega only below)
+ok_at (l ∷ ls) (suc n) zero ok _ found = grind (ok_head l (take n ls) ok, found)
+ok_at (l ∷ ls) (suc n) (suc i) ok below found = ok_at ls n i (ok_tail l (take n ls) ok) (omega only below) found
+
+pub impl-Ledger-apply-in_bounds-copy {𝓁} : impl-Ledger-apply-in_bounds-copy-goal {𝓁}
+impl-Ledger-apply-in_bounds-copy known =
+  let small = ok_at known.args.legs.now known.args.len known.loop-i.i known.requires.unnamed-2 known.loop-i-test.is known.element-legs.is in
+  let len4 : length known.loop-i.copy ≡ 4 = known.loop-i.invariant.2 in
+  omega only (small, len4)
+
+pub get_set_same : {A : Type 0} (xs : List A) (i : ℕ) (a : A) → i < length xs → get_elem? (set xs i a) i ≡ Some a
+get_set_same [] _ _ below = absurd (omega only below)
+get_set_same (_ ∷ _) zero _ _ = refl
+get_set_same (_ ∷ xs) (suc i) a below = get_set_same xs i a (omega only below)
+
+pub get_set_other : {A : Type 0} (xs : List A) (i j : ℕ) (a : A) → i ≢ j → get_elem? (set xs i a) j ≡ get_elem? xs j
+get_set_other [] _ _ _ _ = refl
+get_set_other (_ ∷ _) zero zero _ ne = absurd (ne refl)
+get_set_other (_ ∷ _) zero (suc _) _ _ = refl
+get_set_other (_ ∷ _) (suc _) zero _ _ = refl
+get_set_other (_ ∷ xs) (suc i) (suc j) a ne = get_set_other xs i j a (λ e. ne (ap suc e))
+
+pub impl-Ledger-post-invariant_of-self {𝓁} : impl-Ledger-post-invariant_of-self-goal {𝓁}
+impl-Ledger-post-invariant_of-self known =
+  let applied = known.apply.ensures.ok known.if-not-apply.is in
+  let old_inv = known.ranges.self-invariant in
+  let same_j = known.apply.ensures.same_journal in
+  let same_c = known.apply.ensures.same_count in
+  let jlen : length known.borrow-apply.new.journal ≡ 8 = known.ranges-returned-self.self-journal-length in
+  let below : known.borrow-apply.new.count < length known.borrow-apply.new.journal = omega only (same_c, jlen, known.if-count-ge8.is) in
+  record {
+    conserved = ap sum_z applied
+      ∙ sum_z_apply_legs known.args.self.old.balances (take known.args.len known.args.legs.now) known.ranges.self-balances-length (sym known.legs_valid.ensures.value ∙ known.if-not-legs_valid.is)
+      ∙ ap (λ t. sum_z known.args.self.old.balances +ℤ t) (sym known.legs_sum.ensures.value ∙ known.if-legs_sum-ne0.is)
+      ∙ +ℤ-zero (sum_z known.args.self.old.balances)
+      ∙ old_inv.conserved;
+    counted = omega only (same_c, known.if-count-ge8.is);
+    sized = λ k belowk.
+      let cases : k < known.borrow-apply.new.count ⊎ k ≡ known.borrow-apply.new.count = omega only (belowk, same_c) in
+      elim cases [
+        | inl lt ↦ subst (λ e. len_of e ≤ 4) (sym (get_set_other known.borrow-apply.new.journal known.borrow-apply.new.count k _ (λ e. omega only (lt, e))))
+            (subst (λ j. len_of (get_elem? j k) ≤ 4) (sym same_j) (old_inv.sized k (omega only (lt, same_c))))
+        | inr eq ↦ subst (λ e. len_of e ≤ 4) (sym (ap (λ j. get_elem? (set known.borrow-apply.new.journal known.borrow-apply.new.count _) j) eq
+            ∙ get_set_same known.borrow-apply.new.journal known.borrow-apply.new.count _ below))
+            (omega only known.if-len-gt4.is)
+      ];
+    journaled = λ k belowk.
+      let cases : k < known.borrow-apply.new.count ⊎ k ≡ known.borrow-apply.new.count = omega only (belowk, same_c) in
+      elim cases [
+        | inl lt ↦ subst (λ e. entry_ok_at e) (sym (get_set_other known.borrow-apply.new.journal known.borrow-apply.new.count k _ (λ e. omega only (lt, e))))
+            (subst (λ j. entry_ok_at (get_elem? j k)) (sym same_j) (old_inv.journaled k (omega only (lt, same_c))))
+        | inr eq ↦ subst (λ e. entry_ok_at e) (sym (ap (λ j. get_elem? (set known.borrow-apply.new.journal known.borrow-apply.new.count _) j) eq
+            ∙ get_set_same known.borrow-apply.new.journal known.borrow-apply.new.count _ below))
+            (record { 0 = sym known.legs_valid.ensures.value ∙ known.if-not-legs_valid.is; 1 = sym known.legs_sum.ensures.value ∙ known.if-legs_sum-ne0.is })
+      ];
+  }
+
+pub length_set : {A : Type 0} (xs : List A) (i : ℕ) (a : A) → length (set xs i a) ≡ length xs
+length_set [] _ _ = refl
+length_set (_ ∷ _) zero _ = refl
+length_set (_ ∷ xs) (suc i) a = ap suc (length_set xs i a)
+
+pub get_neg_legs : (ls : List Leg) (j : ℕ) {l : Leg} → get_elem? ls j ≡ Some l
+    → get_elem? (neg_legs ls) j ≡ Some (record { account = l.account; amount = neg_z l.amount })
+get_neg_legs [] _ found = absurd (grind only found)
+get_neg_legs (_ ∷ _) zero found = grind only found
+get_neg_legs (_ ∷ ls) (suc j) found = get_neg_legs ls j found
+
+pub neg_z_is : (x : ℤ) → neg_z x ≡ neg_ℤ x
+unfolding Rattle.kernel.specs.neg_z
+neg_z_is x = zero-+ℤ (neg_ℤ x)
+
+pub neg_z_neg_z : (x : ℤ) → neg_z (neg_z x) ≡ x
+neg_z_neg_z x = neg_z_is (neg_z x) ∙ ap neg_ℤ (neg_z_is x) ∙ neg_ℤ-neg_ℤ x
+
+pub neg_z_sum_z : (xs : List ℤ) → neg_z (sum_z xs) ≡ sum_z (neg_all xs)
+neg_z_sum_z [] = refl
+neg_z_sum_z (x ∷ xs) = grind (neg_z_sum_z xs)
+
+pub leg_amounts_neg_legs : (ls : List Leg) → leg_amounts (neg_legs ls) ≡ neg_all (leg_amounts ls)
+leg_amounts_neg_legs [] = refl
+leg_amounts_neg_legs (l ∷ ls) = ap (λ t. neg_z l.amount ∷ t) (leg_amounts_neg_legs ls)
+
+pub take_neg_legs : (ls : List Leg) (n : ℕ) → take n (neg_legs ls) ≡ neg_legs (take n ls)
+take_neg_legs [] zero = refl
+take_neg_legs [] (suc _) = refl
+take_neg_legs (_ ∷ _) zero = refl
+take_neg_legs (l ∷ ls) (suc n) = ap (λ t. neg_leg l ∷ t) (take_neg_legs ls n)
+
+pub accounts_neg_step : (l : Leg) (ls : List Leg) → all_accounts_ok (neg_legs ls) ≡ all_accounts_ok ls → all_accounts_ok (neg_legs (l ∷ ls)) ≡ all_accounts_ok (l ∷ ls)
+unfolding Rattle.kernel.specs.all_accounts_ok
+accounts_neg_step l ls rest = grind only rest
+
+pub accounts_neg_legs : (ls : List Leg) → all_accounts_ok (neg_legs ls) ≡ all_accounts_ok ls
+accounts_neg_legs [] = refl
+accounts_neg_legs (l ∷ ls) = accounts_neg_step l ls (accounts_neg_legs ls)
+
+pub sum_neg_zero : (ls : List Leg) → entry_sum ls ≡ pos 0 → entry_sum (neg_legs ls) ≡ pos 0
+sum_neg_zero ls zero_sum =
+  ap sum_z (leg_amounts_neg_legs ls) ∙ sym (neg_z_sum_z (leg_amounts ls)) ∙ ap neg_z zero_sum
+
+-- two lists of equal length that agree at every index below their length are equal, via take
+pub get_take_below : {A : Type 0} (xs : List A) (n j : ℕ) → j < n → get_elem? (take n xs) j ≡ get_elem? xs j
+get_take_below [] zero _ _ = refl
+get_take_below [] (suc _) _ _ = refl
+get_take_below (_ ∷ _) zero _ below = absurd (omega only below)
+get_take_below (_ ∷ _) (suc _) zero _ = refl
+get_take_below (x ∷ xs) (suc n) (suc j) below = get_take_below xs n j (omega only below)
+
+pub eq_of_get : {A : Type 0} (xs ys : List A) → length xs ≡ length ys
+    → ((j : ℕ) → j < length xs → get_elem? xs j ≡ get_elem? ys j) → xs ≡ ys
+eq_of_get [] [] _ _ = refl
+eq_of_get [] (_ ∷ _) len _ = absurd (grind only len)
+eq_of_get (_ ∷ _) [] len _ = absurd (grind only len)
+eq_of_get (x ∷ xs) (y ∷ ys) len same =
+  let head : Some x ≡ Some y = same zero (omega) in
+  let xy : x ≡ y = grind only head in
+  ap (λ h. h ∷ xs) xy ∙ ap (λ t. y ∷ t) (eq_of_get xs ys (grind only len) (λ j below. same (suc j) (omega only below)))
+pub get_some_lt : {A : Type 0} (xs : List A) (j : ℕ) {a : A} → get_elem? xs j ≡ Some a → j < length xs
+get_some_lt [] _ found = absurd (grind only found)
+get_some_lt (_ ∷ _) zero _ = omega
+get_some_lt (_ ∷ xs) (suc j) found = let rest = get_some_lt xs j found in omega only rest
+
+pub length_neg_legs : (ls : List Leg) → length (neg_legs ls) ≡ length ls
+length_neg_legs [] = refl
+length_neg_legs (_ ∷ ls) = ap suc (length_neg_legs ls)
+
+pub neg_prefix_step : (neg orig : List Leg) (i : ℕ) (v : Leg) {l : Leg}
+    → neg_prefix neg orig i → get_elem? orig i ≡ Some l → v ≡ neg_leg l
+    → neg_prefix (set neg i v) orig (i + 1)
+neg_prefix_step neg orig i v pref found isv =
+  record {
+    0 = λ j below.
+      let cases : j < i ⊎ j ≡ i = omega only below in
+      elim cases [
+        | inl lt ↦ get_set_other neg i j v (λ e. omega only (lt, e)) ∙ pref.0 j lt
+        | inr eq ↦ ap (λ k. get_elem? (set neg i v) k) eq ∙ get_set_same neg i v (get_some_lt neg i (pref.1 i (omega) ∙ found))
+            ∙ ap Some isv ∙ sym (get_neg_legs orig i found) ∙ ap (λ k. get_elem? (neg_legs orig) k) (sym eq)
+      ];
+    1 = λ j above.
+      get_set_other neg i j v (λ e. omega only (above, e)) ∙ pref.1 j (omega only above);
+  }
+
+pub impl-Ledger-reverse-loop-i-preserved {𝓁} : impl-Ledger-reverse-loop-i-preserved-goal {𝓁}
+impl-Ledger-reverse-loop-i-preserved known =
+  let inv = known.loop-i.invariant in
+  let same : get_elem? known.loop-i.neg known.loop-i.i ≡ get_elem? known.element-self-journal.value.legs known.loop-i.i = inv.3.1 known.loop-i.i (omega) in
+  let orig_at = sym same ∙ known.element-neg.is in
+  let negged : known.in-Some-checked_neg.field-0 ≡ neg_z known.element-neg.value.amount = grind (known.checked_neg.ensures.value, known.in-Some-checked_neg.is) in
+  let acct : known.element-neg.value ≡ _ = refl in
+  record {
+    0 = omega only (inv.0, known.i.is, known.loop-i-test.is);
+    1 = inv.1;
+    2 = length_set known.loop-i.neg known.loop-i.i _ ∙ inv.2;
+    3 = subst (λ n. neg_prefix (set known.loop-i.neg known.loop-i.i record { account = known.element-neg.value.account; amount = known.in-Some-checked_neg.field-0 }) known.element-self-journal.value.legs n) (omega only known.i.is)
+      (neg_prefix_step known.loop-i.neg known.element-self-journal.value.legs known.loop-i.i _ inv.3 orig_at
+        (ap (λ a. record { account = known.element-neg.value.account; amount = a }) negged ∙ grind only known.element-neg.is));
+  }
+
+pub take_eq_of_get : {A : Type 0} (xs ys : List A) (n : ℕ)
+    → ((j : ℕ) → j < n → get_elem? xs j ≡ get_elem? ys j) → take n xs ≡ take n ys
+take_eq_of_get [] [] zero _ = refl
+take_eq_of_get [] [] (suc _) _ = refl
+take_eq_of_get [] (y ∷ ys) zero _ = refl
+take_eq_of_get (x ∷ xs) [] zero _ = refl
+take_eq_of_get [] (y ∷ ys) (suc n) same = absurd (grind only (same zero (omega)))
+take_eq_of_get (x ∷ xs) [] (suc n) same = absurd (grind only (same zero (omega)))
+take_eq_of_get (_ ∷ _) (_ ∷ _) zero _ = refl
+take_eq_of_get (x ∷ xs) (y ∷ ys) (suc n) same =
+  let head : Some x ≡ Some y = same zero (omega) in
+  let xy : x ≡ y = grind only head in
+  ap (λ h. h ∷ take n xs) xy ∙ ap (λ t. y ∷ t) (take_eq_of_get xs ys n (λ j below. same (suc j) (omega only below)))
+
+pub impl-Ledger-reverse-apply-requires {𝓁} : impl-Ledger-reverse-apply-requires-goal {𝓁}
+impl-Ledger-reverse-apply-requires known =
+  let inv = known.loop-i.invariant in
+  let k_lt : known.in-Some.field-0 < known.args.self.old.count = (known.find.ensures.some known.in-Some.field-0 known.in-Some.is).0 in
+  let stored : entry_ok known.element-self-journal.value = subst entry_ok_at known.element-self-journal.is (known.ranges.self-invariant.journaled known.in-Some.field-0 k_lt) in
+  let sized : known.element-self-journal.value.len ≤ 4 = subst (λ e. len_of e ≤ 4) known.element-self-journal.is (known.ranges.self-invariant.sized known.in-Some.field-0 k_lt) in
+  let done : known.loop-i.i ≡ known.element-self-journal.value.len = omega only (inv.0, known.loop-i-test.is) in
+  let same_take = take_eq_of_get known.loop-i.neg (neg_legs known.element-self-journal.value.legs) known.element-self-journal.value.len
+      (λ j below. inv.3.0 j (omega only (below, done))) in
+  record {
+    unnamed-1 = omega only (sized, known.element-self-journal.is);
+    unnamed-2 = ap all_accounts_ok same_take ∙ ap all_accounts_ok (take_neg_legs known.element-self-journal.value.legs known.element-self-journal.value.len)
+      ∙ accounts_neg_legs (take known.element-self-journal.value.len known.element-self-journal.value.legs) ∙ stored.0;
+    unnamed-3 = ap entry_sum same_take ∙ ap entry_sum (take_neg_legs known.element-self-journal.value.legs known.element-self-journal.value.len)
+      ∙ sum_neg_zero (take known.element-self-journal.value.len known.element-self-journal.value.legs) stored.1;
+  }
+
+pub impl-Ledger-reverse-invariant_of-self {𝓁} : impl-Ledger-reverse-invariant_of-self-goal {𝓁}
+impl-Ledger-reverse-invariant_of-self known =
+  let applied = known.apply.ensures.ok known.if-not-apply.is in
+  let inv = known.loop-i.invariant in
+  let k_lt : known.in-Some.field-0 < known.args.self.old.count = (known.find.ensures.some known.in-Some.field-0 known.in-Some.is).0 in
+  let stored : entry_ok known.element-self-journal.value = subst entry_ok_at known.element-self-journal.is (known.ranges.self-invariant.journaled known.in-Some.field-0 k_lt) in
+  let done : known.loop-i.i ≡ known.element-self-journal.value.len = omega only (inv.0, known.loop-i-test.is) in
+  let same_take = take_eq_of_get known.loop-i.neg (neg_legs known.element-self-journal.value.legs) known.element-self-journal.value.len
+      (λ j below. inv.3.0 j (omega only (below, done))) in
+  let neg_ok = ap all_accounts_ok same_take ∙ ap all_accounts_ok (take_neg_legs known.element-self-journal.value.legs known.element-self-journal.value.len)
+      ∙ accounts_neg_legs (take known.element-self-journal.value.len known.element-self-journal.value.legs) ∙ stored.0 in
+  let neg_sum = ap entry_sum same_take ∙ ap entry_sum (take_neg_legs known.element-self-journal.value.legs known.element-self-journal.value.len)
+      ∙ sum_neg_zero (take known.element-self-journal.value.len known.element-self-journal.value.legs) stored.1 in
+  let old_inv = known.ranges-returned-self.self-invariant in
+  let same_j = known.apply.ensures.same_journal in
+  let same_c = known.apply.ensures.same_count in
+  let jlen : length known.borrow-apply.new.journal ≡ 8 = known.ranges-returned-self.self-journal-length in
+  let below : known.in-Some.field-0 < length known.borrow-apply.new.journal = omega only (k_lt, same_c, jlen, known.ranges.self-invariant.counted) in
+  record {
+    conserved = ap sum_z applied
+      ∙ sum_z_apply_legs known.args.self.old.balances (take known.element-self-journal.value.len known.loop-i.neg) known.ranges.self-balances-length neg_ok
+      ∙ ap (λ t. sum_z known.args.self.old.balances +ℤ t) neg_sum
+      ∙ +ℤ-zero (sum_z known.args.self.old.balances)
+      ∙ known.ranges.self-invariant.conserved;
+    counted = old_inv.counted;
+    sized = λ k belowk.
+      let cases : k ≡ known.in-Some.field-0 ⊎ k ≢ known.in-Some.field-0 = omega in
+      elim cases [
+        | inl eq ↦ subst (λ e. len_of e ≤ 4) (sym (ap (λ j. get_elem? (set known.borrow-apply.new.journal known.in-Some.field-0 _) j) eq
+            ∙ get_set_same known.borrow-apply.new.journal known.in-Some.field-0 _ below))
+            (let same_e : known.element-self-journal-2.value ≡ known.element-self-journal.value = grind (sym known.element-self-journal-2.is ∙ ap (λ j. get_elem? j known.in-Some.field-0) same_j ∙ known.element-self-journal.is) in subst (λ n. n ≤ 4) ((let upd : len_of (Some known.element-self-journal.value) ≡ len_of (Some record known.element-self-journal-2.value { reversed = true }) = ap (λ e. e.len) (sym same_e) in upd))
+              (subst (λ e. len_of e ≤ 4) (known.element-self-journal.is) (known.ranges.self-invariant.sized known.in-Some.field-0 k_lt)))
+        | inr ne ↦ subst (λ e. len_of e ≤ 4) (sym (get_set_other known.borrow-apply.new.journal known.in-Some.field-0 k _ (λ e. ne (sym e))))
+            (subst (λ j. len_of (get_elem? j k) ≤ 4) (sym same_j) (known.ranges.self-invariant.sized k (omega only (belowk, same_c))))
+      ];
+    journaled = λ k belowk.
+      let cases : k ≡ known.in-Some.field-0 ⊎ k ≢ known.in-Some.field-0 = omega in
+      elim cases [
+        | inl eq ↦ subst (λ e. entry_ok_at e) (sym (ap (λ j. get_elem? (set known.borrow-apply.new.journal known.in-Some.field-0 _) j) eq
+            ∙ get_set_same known.borrow-apply.new.journal known.in-Some.field-0 _ below))
+            (subst (λ e. entry_ok_at e) (sym (sym known.element-self-journal-2.is ∙ ap (λ j. get_elem? j known.in-Some.field-0) same_j ∙ known.element-self-journal.is)) stored)
+        | inr ne ↦ subst (λ e. entry_ok_at e) (sym (get_set_other known.borrow-apply.new.journal known.in-Some.field-0 k _ (λ e. ne (sym e))))
+            (subst (λ j. entry_ok_at (get_elem? j k)) (sym same_j) (known.ranges.self-invariant.journaled k (omega only (belowk, same_c))))
+      ];
+  }

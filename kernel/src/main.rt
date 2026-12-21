@@ -1,0 +1,203 @@
+//! Minimal double-entry ledger kernel spike (vertical slice).
+//! Signed postings: a leg's `amount` is positive for a debit and negative for a credit.
+
+#![targets("x86_64-linux")]
+#![total]
+
+ghost { from native.List use get_elem?, get_or, take };
+
+pub const ACCOUNTS: usize = 4;
+pub const MAX_LEGS: usize = 4;
+pub const MAX_ENTRIES: usize = 8;
+
+#[derive(Drop, Clone, Copy)]
+pub struct Leg {
+    pub account: usize,
+    pub amount: i64,
+}
+
+#[derive(Drop, Clone, Copy)]
+pub struct Entry {
+    pub id: u64,
+    pub legs: [Leg; 4],
+    pub len: usize,
+    pub reversed: bool,
+}
+
+#[derive(Drop, Clone, Copy)]
+pub struct Ledger {
+    pub balances: [i64; 4],
+    pub journal: [Entry; 8],
+    pub count: usize,
+    ghost conserved: { specs.sum_z balances ≡ pos 0 },
+    ghost counted: { count ≤ 8 },
+    ghost sized: { (k : ℕ) → k < count → specs.len_of (get_elem? journal k) ≤ 4 },
+    ghost journaled: { (k : ℕ) → k < count → specs.entry_ok_at (get_elem? journal k) },
+}
+
+#[derive(Drop, Clone, Copy)]
+pub enum Outcome {
+    Posted,
+    Duplicate,
+    BadEntry,
+    Unbalanced,
+    Overflow,
+    Full,
+    NotFound,
+    Reversed,
+    AlreadyReversed,
+}
+
+/// Sum of signed balances.
+pub fn total(balances: &[i64; 4]) -> i128
+    ensures { result ≡ specs.sum_z balances.now }
+{
+    let mut s: i128 = 0;
+    let mut i = 0;
+    while i < 4 {
+        s += balances[i] as i128;
+        i += 1;
+    }
+    s
+}
+
+/// Sum of the first `len` legs, as i128 (cannot overflow: 4 * 2^63 < 2^127).
+pub fn legs_sum(legs: &[Leg; 4], len: usize) -> i128
+    requires { len ≤ 4 }
+    ensures { result ≡ specs.entry_sum (take len legs.now) }
+{
+    let mut s: i128 = 0;
+    let mut i = 0;
+    while i < len {
+        s += legs[i].amount as i128;
+        i += 1;
+    }
+    s
+}
+
+impl Ledger {
+    pub fn new() -> Ledger
+        ensures { result.balances ≡ [ pos 0, pos 0, pos 0, pos 0 ] }
+        ensures { result.count ≡ 0 }
+    {
+        let zero = Leg { account: 0, amount: 0 };
+        let empty = Entry { id: 0, legs: [zero; 4], len: 0, reversed: false };
+        Ledger { balances: [0; 4], journal: [empty; 8], count: 0 }
+    }
+
+    pub fn find(&self, id: u64) -> Option<usize>
+        ensures some { (k : ℕ) → result ≡ Some k → k < self.now.count × specs.id_of (get_elem? self.now.journal k) ≡ id }
+        ensures none { result ≡ None → (k : ℕ) → k < self.now.count → specs.id_of (get_elem? self.now.journal k) ≢ id }
+    {
+        let mut k = 0;
+        while k < self.count {
+            if self.journal[k].id == id {
+                return Some(k);
+            }
+            k += 1;
+        }
+        None
+    }
+    /// Check that every leg names an existing account.
+    pub fn legs_valid(legs: &[Leg; 4], len: usize) -> bool
+        requires { len ≤ 4 }
+        ensures { result ≡ specs.all_accounts_ok (take len legs.now) }
+    {
+        let mut i = 0;
+        while i < len {
+            if legs[i].account >= 4 {
+                return false;
+            }
+            i += 1;
+        }
+        true
+    }
+
+    /// Apply legs if every intermediate balance fits in i64; otherwise leave the ledger unchanged and return false.
+    pub fn apply(&mut self, legs: &[Leg; 4], len: usize) -> bool
+        requires { len ≤ 4 }
+        requires { specs.all_accounts_ok (take len legs.now) ≡ true }
+        requires { specs.entry_sum (take len legs.now) ≡ pos 0 }
+        ensures ok { result ≡ true → self.new.balances ≡ specs.apply_legs self.old.balances (take len legs.now) }
+        ensures no { result ≡ false → self.new ≡ self.old }
+        ensures same_journal { self.new.journal ≡ self.old.journal }
+        ensures same_count { self.new.count ≡ self.old.count }
+    {
+        let mut copy = self.balances;
+        let mut i = 0;
+        while i < len {
+            let a = legs[i].account;
+            match copy[a].checked_add(legs[i].amount) {
+                Some(v) => copy[a] = v,
+                None => return false,
+            }
+            i += 1;
+        }
+        self.balances = copy;
+        true
+    }
+
+    pub fn post(&mut self, id: u64, legs: &[Leg; 4], len: usize) -> Outcome
+        ensures rejected { (result ≡ types.Duplicate ⊎ result ≡ types.BadEntry ⊎ result ≡ types.Unbalanced ⊎ result ≡ types.Overflow ⊎ result ≡ types.Full) → self.new ≡ self.old }
+    {
+        if len == 0 {
+            return Outcome::BadEntry;
+        }
+        if len > 4 {
+            return Outcome::BadEntry;
+        }
+        if !Ledger::legs_valid(legs, len) {
+            return Outcome::BadEntry;
+        }
+        if legs_sum(legs, len) != 0 {
+            return Outcome::Unbalanced;
+        }
+        if let Some(_) = self.find(id) {
+            return Outcome::Duplicate;
+        }
+        if self.count >= 8 {
+            return Outcome::Full;
+        }
+        if !self.apply(legs, len) {
+            return Outcome::Overflow;
+        }
+        let k = self.count;
+        self.journal[k] = Entry { id, legs: *legs, len, reversed: false };
+        self.count = k + 1;
+        Outcome::Posted
+    }
+
+    pub fn reverse(&mut self, id: u64) -> Outcome
+        ensures rejected { (result ≡ types.NotFound ⊎ result ≡ types.AlreadyReversed ⊎ result ≡ types.Overflow) → self.new ≡ self.old }
+    {
+        let k = match self.find(id) {
+            Some(k) => k,
+            None => return Outcome::NotFound,
+        };
+        if self.journal[k].reversed {
+            return Outcome::AlreadyReversed;
+        }
+        let len = self.journal[k].len;
+        let mut neg = self.journal[k].legs;
+        let mut i = 0;
+        while i < len {
+            match neg[i].amount.checked_neg() {
+                Some(v) => neg[i].amount = v,
+                None => return Outcome::Overflow,
+            }
+            i += 1;
+        }
+        if !self.apply(&neg, len) {
+            return Outcome::Overflow;
+        }
+        self.journal[k].reversed = true;
+        Outcome::Reversed
+    }
+
+}
+
+fn main() -> u8 {
+    let l = Ledger::new();
+    let t = total(&l.balances);
+    if t == 0 { 0 } else { 1 }
+}

@@ -1,0 +1,19 @@
+# generated proof outputs and caches
+/native
+/stdlib-proofs
+/logic/checked/
+/logic/calltable/
+/logic/*.hashes
+*.log
+*.cache/
+proved/
+*.unproved
+*.contracts
+*.contracts.*
+*.theorem
+*.typed
+*.tmp
+__pycache__/
+
+# local snapshots
+/snapshots/
